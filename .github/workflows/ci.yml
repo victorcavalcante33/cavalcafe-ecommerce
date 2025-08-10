@@ -1,0 +1,136 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test-backend:
+    name: Test Backend
+    runs-on: ubuntu-latest
+    
+    services:
+      mongodb:
+        image: mongo:6.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd="mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18.x'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: npm ci
+      working-directory: ./
+    
+    - name: Run linter
+      run: npm run lint
+      working-directory: ./
+    
+    - name: Run unit tests
+      run: npm run test:unit
+      working-directory: ./
+      env:
+        NODE_ENV: test
+        MONGODB_URI: mongodb://localhost:27017/test_db
+        JWT_SECRET: test_secret
+    
+    - name: Run integration tests
+      run: npm run test:integration
+      working-directory: ./
+      env:
+        NODE_ENV: test
+        MONGODB_URI: mongodb://localhost:27017/test_db
+        JWT_SECRET: test_secret
+    
+    - name: Upload test results
+      if: always()
+      uses: actions/upload-artifact@v3
+      with:
+        name: test-results
+        path: |
+          test-results/**/*.xml
+          coverage/**/*
+
+  test-frontend:
+    name: Test Frontend
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18.x'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: npm ci
+      working-directory: ./project
+    
+    - name: Run linter
+      run: npm run lint
+      working-directory: ./project
+    
+    - name: Run tests
+      run: npm test -- --watchAll=false
+      working-directory: ./project
+    
+    - name: Build application
+      run: npm run build
+      working-directory: ./project
+
+  deploy:
+    name: Deploy to Production
+    needs: [test-backend, test-frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18.x'
+    
+    - name: Install dependencies
+      run: npm ci
+      working-directory: ./
+    
+    - name: Deploy to production
+      # As variáveis de ambiente abaixo são segredos que devem ser configurados no repositório:
+      # 1. Acesse: Configurações do repositório > Segredos e variáveis > Ações
+      # 2. Adicione os seguintes segredos:
+      #    - PROD_MONGODB_URI: URI de conexão com o MongoDB em produção
+      #    - PROD_JWT_SECRET: Chave secreta para geração de tokens JWT
+      #    - PROD_EMAIL_USER: Usuário do serviço de e-mail
+      #    - PROD_EMAIL_PASS: Senha do serviço de e-mail
+      run: |
+        echo "Iniciando deploy para produção..."
+        # Adicione aqui os comandos de deploy para produção
+        # Exemplo: npm run deploy
+        echo "Deploy concluído com sucesso!"
+      env:
+        NODE_ENV: production
+        # Variáveis de ambiente de produção (segredos)
+        MONGODB_URI: ${{ secrets.PROD_MONGODB_URI }}
+        JWT_SECRET: ${{ secrets.PROD_JWT_SECRET }}
+        EMAIL_USER: ${{ secrets.PROD_EMAIL_USER }}
+        EMAIL_PASS: ${{ secrets.PROD_EMAIL_PASS }}
